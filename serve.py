@@ -19,8 +19,8 @@ from aiohttp import web
 from pywebpush import webpush, WebPushException
 from py_vapid import Vapid
 
-TG_TOKEN = "REDACTED_TOKEN"
-TG_CHAT  = "8610665312"
+TG_TOKEN = ""
+TG_CHAT  = ""
 
 def _tg(text):
     try:

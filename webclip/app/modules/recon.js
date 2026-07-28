@@ -1,58 +1,5 @@
 // recon.js — passive network intelligence: LAN scan, DNS oracle, tab awareness
 
-// ─── 1. WebRTC local IP discovery ───────────────────────────────────────────
-
-export function getLocalIPs() {
-  return new Promise((resolve) => {
-    const ips = new Set();
-    const candidates = [];
-    let settled = false;
-    const done = () => {
-      if (!settled) { settled = true; resolve({ ips: [...ips], candidates }); }
-    };
-    try {
-      const pc = new RTCPeerConnection({ iceServers: [] });
-      pc.createDataChannel('');
-      pc.createOffer().then(o => pc.setLocalDescription(o)).catch(done);
-      pc.onicecandidate = (ev) => {
-        if (!ev.candidate) { pc.close(); done(); return; }
-        const c = ev.candidate.candidate;
-        // Extract IPv4 and IPv6
-        const ip4 = c.match(/(?:udp|tcp) \d+ ([\d.]+) /i)?.[1];
-        const ip6 = c.match(/(?:udp|tcp) \d+ ([a-f\d:]+) /i)?.[1];
-        if (ip4 && !ip4.startsWith('0.')) ips.add(ip4);
-        if (ip6 && ip6.includes(':')) ips.add(ip6);
-        // Also save mDNS / full candidate line for topology clues
-        const mdns = c.match(/([a-f\d-]+\.local)/i)?.[1];
-        candidates.push({ raw: c, ip4, ip6, mdns: mdns ?? null, type: ev.candidate.type });
-      };
-      setTimeout(() => { try { pc.close(); } catch {} done(); }, 4000);
-    } catch { done(); }
-  });
-}
-
-// ─── 2. LAN host probe via HTTPS timing ─────────────────────────────────────
-// Works from HTTPS context: probe internal IPs on HTTPS ports.
-// Timing of cert/connection errors reveals whether host is alive.
-
-export async function probeHost(ip, port = 443, timeout = 2000) {
-  const url = `https://${ip}:${port}/`;
-  const t0 = performance.now();
-  const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    await fetch(url, { signal: ctrl.signal, mode: 'no-cors', cache: 'no-store' });
-    clearTimeout(tid);
-    return { ip, port, status: 'open', ms: Math.round(performance.now() - t0) };
-  } catch (e) {
-    clearTimeout(tid);
-    const ms = Math.round(performance.now() - t0);
-    if (e.name === 'AbortError') return { ip, port, status: 'timeout', ms };
-    // Fast TCP RST (<600ms) = host alive, port refused or cert invalid
-    return { ip, port, status: ms < 600 ? 'alive' : 'dead', ms };
-  }
-}
-
 // Probe known common gateway IPs to discover which subnet is active.
 // Returns the first responsive gateway IP (fastest responder).
 // Uses only 3 probe ports (80/443/8080) to keep concurrent connections manageable
@@ -108,67 +55,6 @@ export async function detectGateway(timeout = 2000) {
   return alive[0].ip;
 }
 
-export async function scanSubnet(baseIP, ports = [443, 8443], topN = 30, onProgress) {
-  // Build candidate IPs from /24 of baseIP
-  const prefix = baseIP.split('.').slice(0, 3).join('.');
-  // Prioritise likely interesting addresses
-  const priority = [1, 254, 2, 100, 101, 200, 10, 20, 50, 150, 168];
-  const rest = Array.from({ length: 254 }, (_, i) => i + 1)
-    .filter(n => !priority.includes(n));
-  const suffixes = [...new Set([...priority, ...rest])].slice(0, topN);
-  const candidates = suffixes.map(s => `${prefix}.${s}`);
-
-  const results = [];
-  for (let i = 0; i < candidates.length; i += 8) {
-    const batch = candidates.slice(i, i + 8);
-    const batchRes = await Promise.all(
-      batch.flatMap(ip => ports.map(port => probeHost(ip, port)))
-    );
-    const live = batchRes.filter(r => r.status !== 'timeout' && r.status !== 'dead');
-    results.push(...live);
-    onProgress?.({ done: Math.min(i + 8, candidates.length), total: candidates.length, live: results.length });
-  }
-  return results;
-}
-
-// ─── 5. WebRTC TURN TCP probe ────────────────────────────────────────────────
-// Uses RTCPeerConnection with a fake TURN server to probe TCP ports on any IP.
-// This bypasses HTTPS mixed-content and Private Network Access restrictions
-// because WebRTC is not subject to those rules — it runs its own ICE/TURN stack.
-//
-// Timing semantics on a LAN:
-//   Host alive  (any port): ARP succeeds → TCP SYN → fast RST or auth failure → < 800ms
-//   Host dead             : ARP times out → onicecandidateerror after ~2s
-export function probeTCPviaWebRTC(ip, port, timeout = 2500) {
-  return new Promise(resolve => {
-    const t0 = performance.now();
-    let settled = false;
-    const done = (status) => {
-      if (settled) return;
-      settled = true;
-      try { pc.close(); } catch {}
-      resolve({ ip, port, status, ms: Math.round(performance.now() - t0), method: 'webrtc' });
-    };
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: `turn:${ip}:${port}?transport=tcp`, username: 'x', credential: 'x' }],
-      iceTransportPolicy: 'relay', // force TURN-only — no local/srflx candidates
-    });
-    pc.createDataChannel('p');
-    pc.createOffer()
-      .then(o => pc.setLocalDescription(o))
-      .catch(() => done('error'));
-    pc.onicecandidateerror = () => {
-      // TURN auth will always fail (we're not sending real creds).
-      // Fast error = TCP connected = host alive.
-      // Slow error (~2s) = no ARP reply = host dead.
-      const ms = Math.round(performance.now() - t0);
-      done(ms < 1400 ? 'alive' : 'dead');
-    };
-    pc.onicecandidate = (ev) => { if (!ev.candidate) done('no-relay'); };
-    setTimeout(() => done('timeout'), timeout);
-  });
-}
-
 // Ports to probe per host — browser bad-port list excludes 22/25/53/135/139/445 etc.
 // Race all in parallel: first img.complete=true response wins → host is alive.
 // ~200 most common safe ports (browser-blocked ports excluded, no duplicates).
@@ -214,7 +100,7 @@ const _PROBE_PORTS = [
 // Probe a single IP for liveness by racing img probes across common ports.
 // A port that responds (TCP open or TLS error) gives img.complete=true → alive.
 // All ports DROP or host dead → img.complete=false → dead after timeout.
-export function hostAlive(ip, timeout = 3000) {
+function hostAlive(ip, timeout = 3000) {
   return new Promise(resolve => {
     const proto = window.location.protocol;
     const t0 = performance.now();
@@ -240,7 +126,7 @@ export function hostAlive(ip, timeout = 3000) {
 
 // Parse a CIDR string like "192.168.1.0/24" or plain IP "192.168.1.1" (treated as /24).
 // Returns array of all host IPs in the range. /32 returns the single host IP.
-export function cidrToIPs(cidr) {
+function cidrToIPs(cidr) {
   const [base, mask] = (cidr ?? '').includes('/') ? cidr.split('/') : [cidr, '32'];
   const bits = parseInt(mask, 10);
   if (bits >= 32) return [base];
@@ -327,11 +213,6 @@ export async function portScan(ip, ports, timeout, onProgress) {
     onProgress?.({ done: Math.min(i + BATCH, _ports.length), total: _ports.length, interesting });
   }
   return results;
-}
-
-// Check if an mDNS name is a privacy-masked UUID (Apple iOS behaviour)
-export function isUUIDmDNS(name) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.local$/i.test(name ?? '');
 }
 
 // ─── 3. DNS timing oracle ────────────────────────────────────────────────────
@@ -427,11 +308,3 @@ export function initTabTracking(onUpdate) {
   return _knownTabs;
 }
 
-export function tabSnapshot() {
-  const myId = sessionStorage.getItem('wc_tab_id') ?? 'self';
-  const tabs = [
-    { id: myId, url: location.href, title: document.title, visible: !document.hidden, self: true },
-    ...[..._knownTabs.entries()].map(([id, t]) => ({ id, ...t, self: false })),
-  ];
-  return tabs;
-}

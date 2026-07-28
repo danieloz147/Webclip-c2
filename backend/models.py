@@ -18,25 +18,6 @@ class HarvestConfig(Base):
     chain_next_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("harvest_configs.id"), nullable=True)
 
 
-class Campaign(Base):
-    __tablename__ = "campaigns"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(256))
-    description: Mapped[Optional[str]] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
-    device_ids_json: Mapped[str] = mapped_column(Text, default="[]")
-
-
-class CoverStory(Base):
-    __tablename__ = "cover_stories"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    permission_type: Mapped[str] = mapped_column(String(64))
-    title: Mapped[str] = mapped_column(String(256))
-    body: Mapped[str] = mapped_column(Text)
-    success_count: Mapped[int] = mapped_column(Integer, default=0)
-    fail_count: Mapped[int] = mapped_column(Integer, default=0)
-
-
 class Device(Base):
     __tablename__ = "devices"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -49,7 +30,6 @@ class Device(Base):
     current_version: Mapped[Optional[str]] = mapped_column(String(64))
     ip_history_json: Mapped[str] = mapped_column(Text, default="[]")
     harvest_config_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("harvest_configs.id"), nullable=True)
-    campaign_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("campaigns.id"), nullable=True)
     engagement_score: Mapped[int] = mapped_column(Integer, default=0)
     events: Mapped[list["Event"]] = relationship("Event", back_populates="device", lazy="select")
     commands: Mapped[list["Command"]] = relationship("Command", back_populates="device", lazy="select")
@@ -113,7 +93,6 @@ class PermissionRequest(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     device_id: Mapped[int] = mapped_column(Integer, ForeignKey("devices.id"))
     permission_type: Mapped[str] = mapped_column(String(64))
-    cover_story_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("cover_stories.id"), nullable=True)
     requested_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
     result: Mapped[str] = mapped_column(String(32))
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -143,15 +122,6 @@ class AppVersion(Base):
     is_current: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class Webhook(Base):
-    __tablename__ = "webhooks"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    event_type: Mapped[str] = mapped_column(String(64))
-    url: Mapped[str] = mapped_column(Text)
-    secret: Mapped[Optional[str]] = mapped_column(String(64))
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-
 class ProbeLog(Base):
     __tablename__ = "probe_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -161,18 +131,6 @@ class ProbeLog(Base):
     url: Mapped[Optional[str]] = mapped_column(Text)
     standalone: Mapped[Optional[bool]] = mapped_column(Boolean)
     extra_json: Mapped[str] = mapped_column(Text, default="{}")
-
-
-class AppPersona(Base):
-    __tablename__ = "app_personas"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    app_name: Mapped[str] = mapped_column(String(256))
-    app_icon_b64: Mapped[Optional[str]] = mapped_column(Text)
-    theme_json: Mapped[str] = mapped_column(Text, default="{}")
-    content_type: Mapped[str] = mapped_column(String(64), default="news_feed")
-    content_source: Mapped[Optional[str]] = mapped_column(Text)
-    locale: Mapped[str] = mapped_column(String(8), default="he")
-    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class WcTemplate(Base):

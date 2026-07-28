@@ -3,7 +3,13 @@ import { CONFIG } from '../config.js';
 
 export function showHarvest(config) {
   if (!config) return;
-  const overlay = document.getElementById('harvest-overlay');
+  let overlay = document.getElementById('harvest-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'harvest-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9000;display:none';
+    document.body.appendChild(overlay);
+  }
   overlay.innerHTML = config.login_html || defaultHarvestHTML();
   overlay.classList.add('active');
 

@@ -31,13 +31,6 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-class TokenResponse(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-    role: str
-    needs_password_setup: bool = False
-
 class SessionResponse(BaseModel):
     role: str
     needs_password_setup: bool = False

@@ -5,7 +5,7 @@ let _stream = null;
 let _captureInterval = null;
 let _lastCameras = null; // cached from last enumerateCameras — used by capturePhoto(null) for Both
 
-export async function requestCamera(coverStory = 'אמת זהות') {
+async function requestCamera(coverStory = 'אמת זהות') {
   try {
     // Minimal constraints → fastest possible stream start → shortest LED flash
     const tmp = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1 }, height: { ideal: 1 } }, audio: false });

@@ -14,24 +14,9 @@ import asyncio
 import json
 import os
 import sys
-import urllib.request
 from aiohttp import web
 from pywebpush import webpush, WebPushException
 from py_vapid import Vapid
-
-TG_TOKEN = ""
-TG_CHAT  = ""
-
-def _tg(text):
-    try:
-        data = json.dumps({"chat_id": TG_CHAT, "text": text}).encode()
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-            data=data, headers={"Content-Type": "application/json"}
-        )
-        urllib.request.urlopen(req, timeout=5)
-    except Exception as e:
-        print(f"[tg] send failed: {e}")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 KEYS_FILE = os.path.join(ROOT, "vapid_keys.json")
@@ -80,9 +65,6 @@ async def subscribe(request):
     _subscriptions.append(sub)
     _save_subs()
     print(f"[push] subscription saved ({len(_subscriptions)} total)")
-    ua = request.headers.get("User-Agent", "unknown")
-    ep_short = endpoint[:60] + "…" if len(endpoint) > 60 else endpoint
-    _tg(f"[WebClip Demo] New push subscription\nUA: {ua}\nEndpoint: {ep_short}\nTotal subs: {len(_subscriptions)}")
     return web.Response(status=201, text="subscribed")
 
 

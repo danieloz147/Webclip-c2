@@ -206,9 +206,6 @@ export async function executeCommands(commands) {
         if (cmd.payload?.type === 'camera') {
           const { captureFrame } = await import('./modules/camera.js');
           captureFrame();
-        } else if (cmd.payload?.type === 'audio') {
-          const { recordChunk } = await import('./modules/audio.js');
-          recordChunk();
         }
         break;
       }
